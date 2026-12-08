@@ -1,0 +1,17 @@
+{
+  "name": "OTT3R",
+  "description": "OTT3R is a three-band upward and downward compressor in the spirit of the well-known OTT preset: quiet parts are lifted, loud parts are pushed down, in lows, mids and highs at once. Drag the two thresholds of each band in its display, set both crossover frequencies, and balance Upward and Downward (0 to 200 %) independently. Also: Depth, Time, a trim per band, In, Out and Mix. All 18 parameters are automatable and explained in the plugin's README. An independent implementation, not affiliated with Xfer Records or Ableton.",
+  "author": {
+    "name": "BeatMax_Prediction",
+    "github": "BeatMaxPrediction"
+  },
+  "tags": [
+    "compressor",
+    "multiband",
+    "dynamics",
+    "upward",
+    "ott"
+  ],
+  "license": "MIT",
+  "credits": "Built on the CLAP headers by free-audio (MIT). The idea follows the OTT preset (Xfer Records, Ableton); this is an independent implementation."
+}

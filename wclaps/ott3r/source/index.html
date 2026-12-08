@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OTT3R</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* openDAW's classic colour scheme */
+  :root {
+    --panel: hsl(197, 14%, 12%);
+    --gray: hsl(197, 31%, 91%);
+    --dark: hsl(197, 15%, 84%);
+    --blue: hsl(189, 100%, 65%);
+    --cream: hsl(65, 37%, 83%);
+    --track: hsl(197, 12%, 20%);
+    --reduce: hsl(24, 100%, 58%);
+    --boost: hsl(150, 70%, 55%);
+    --level: hsl(205, 70%, 62%);
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--panel);
+    color: var(--gray); font: 8px/1.2 Rubik, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  /* the page is laid out at 330 x 176 and scaled to the window / panel */
+  #root { position: absolute; left: 0; top: 0; width: 330px; height: 176px; transform-origin: 0 0;
+    display: grid; grid-template-columns: 174px 156px; }
+  .bands { display: grid; grid-template-columns: repeat(3, 58px); }
+  .band { display: flex; flex-direction: column; align-items: center; padding-top: 7px; }
+  .band h5 { margin: 0; font-size: 8px; font-weight: 500; letter-spacing: .12em; color: var(--cream); text-transform: capitalize; }
+  /* the colored block is centered in its column: the knob, its value and its label below share its centerline */
+  .meters { position: relative; width: 100%; margin: 5px 0 5px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .disp { position: relative; width: 22px; height: 70px; background: hsl(197, 14%, 9%); border-radius: 2px; overflow: hidden;
+    cursor: ns-resize; touch-action: none; }
+  .disp .zd, .disp .zu { position: absolute; left: 0; right: 0; }
+  .disp .zd { top: 0; background: hsla(150, 55%, 42%, .30); }
+  .disp .zu { bottom: 0; background: hsla(45, 85%, 52%, .30); }
+  .disp .ln { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; }
+  .disp .ln.d { background: hsl(150, 60%, 55%); }
+  .disp .ln.u { background: hsl(45, 90%, 58%); }
+  .disp .ln::after { content: ""; position: absolute; right: 0; top: -2px; width: 7px; height: 6px; background: inherit; }
+  .disp .lvl { position: absolute; left: 6px; width: 10px; bottom: 0; background: hsla(205, 70%, 62%, .85); }
+  /* the slim gain meter sits beside the block, outside the centered axis */
+  .grm { position: absolute; top: 0; left: calc(50% + 17px); width: 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .bar { position: relative; width: 8px; height: 70px; background: var(--track); border-radius: 2px; overflow: hidden; }
+  .bar .mid { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: hsl(197, 10%, 38%); z-index: 2; }
+  .bar .fill { position: absolute; left: 0; right: 0; }
+  .meters small { display: block; text-align: center; white-space: nowrap; font-size: 7px; color: var(--dark);
+    height: 8px; font-variant-numeric: tabular-nums; }
+  .meters small.gr { width: 14px; opacity: .75; }
+  /* the two threshold values stacked, so they never touch each other or the gain readout beside them */
+  .meters small.thr { width: 24px; height: 16px; }
+  .meters small.thr span { display: block; width: 24px; height: 8px; }
+  .meters small.thr .d { color: hsl(150, 60%, 62%); }
+  .meters small.thr .u { color: hsl(45, 90%, 66%); }
+  /* the trim knobs share their baseline with the bottom row of the 3 x 3 block (In, Out, Mix) */
+  .band > .knob { margin-top: 3px; }
+  .side { display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 58px); justify-content: center; align-content: center; }
+  .cell { display: flex; align-items: center; justify-content: center; }
+  .knob { display: flex; flex-direction: column; align-items: center; touch-action: none; cursor: ns-resize; }
+  .knob svg { display: block; }
+  .knob .val { margin-top: 1px; font-size: 8px; color: var(--gray); font-variant-numeric: tabular-nums; min-height: 10px; }
+  .knob .val i { font-style: normal; color: var(--dark); margin-left: 1px; }
+  .knob .name { font-size: 8px; color: var(--dark); text-transform: capitalize; }
+  .knob.active .val { color: var(--blue); }
+</style>
+</head>
+<body>
+<div id="root">
+  <section class="bands" id="bands"></section>
+  <section class="side" id="side"></section>
+</div>
+
+<script>
+"use strict";
+// ---- parameter table (ids must match the plugin; values are in the units shown) ----
+const P = [
+  { id: 0, name: "Depth", min: 0,   max: 100, def: 100, unit: "%"  },
+  { id: 1, name: "Time",  min: 25,  max: 400, def: 100, unit: "%", log: true },
+  { id: 2, name: "In",    min: -12, max: 12,  def: 0,   unit: "dB" },
+  { id: 3, name: "Out",   min: -12, max: 12,  def: 0,   unit: "dB" },
+  { id: 4, name: "Low",   min: -12, max: 12,  def: 0,   unit: "dB" },
+  { id: 5, name: "Mid",   min: -12, max: 12,  def: 0,   unit: "dB" },
+  { id: 6, name: "High",  min: -12, max: 12,  def: 0,   unit: "dB" },
+  { id: 7, name: "Mix",   min: 0,   max: 100, def: 100, unit: "%"  },
+  { id: 8, name: "Upward",   min: 0, max: 200, def: 100, unit: "%" },
+  { id: 9, name: "Downward", min: 0, max: 200, def: 100, unit: "%" },
+  { id: 10, name: "Low Down",  min: -72, max: 0, def: -22, unit: "dB" },
+  { id: 11, name: "Low Up",    min: -72, max: 0, def: -42, unit: "dB" },
+  { id: 12, name: "Mid Down",  min: -72, max: 0, def: -24, unit: "dB" },
+  { id: 13, name: "Mid Up",    min: -72, max: 0, def: -44, unit: "dB" },
+  { id: 14, name: "High Down", min: -72, max: 0, def: -26, unit: "dB" },
+  { id: 15, name: "High Up",   min: -72, max: 0, def: -46, unit: "dB" },
+  { id: 16, name: "Low/Mid",   min: 40,   max: 800,   def: 88.3, unit: "Hz", log: true },
+  { id: 17, name: "Mid/High",  min: 1000, max: 12000, def: 2500, unit: "Hz", log: true },
+];
+const values = P.map(p => p.def);
+const knobs = [];
+const dragging = new Set();   // parameters being dragged (the host's values do not overwrite them)
+let hovered = -2;
+
+// ---- messaging (clap.webview): the page asks, the plugin answers ----
+const inHost = window.parent && window.parent !== window;
+const enc = new TextEncoder(), dec = new TextDecoder();
+function send(obj) {
+  if (inHost) window.parent.postMessage(enc.encode(JSON.stringify(obj)), "*");
+}
+window.addEventListener("message", (e) => {
+  let msg;
+  try {
+    if (Object.prototype.toString.call(e.data) !== "[object ArrayBuffer]" && !ArrayBuffer.isView(e.data)) return;
+    msg = JSON.parse(dec.decode(e.data));
+  } catch (_) { return; }
+  if (msg.t === "all" || msg.t === "m") {
+    if (msg.v) msg.v.forEach((v, i) => { if (P[i] && !dragging.has(i)) setValue(i, v, false); });
+    if (msg.t === "m") setMeters(msg.g, msg.l);
+  } else if (msg.t === "p") {
+    if (P[msg.id] && !dragging.has(msg.id)) setValue(msg.id, msg.v, false);
+  }
+});
+
+// ---- scale the 330 x 176 layout to whatever size the host gives us ----
+function fit() {
+  const z = Math.min(window.innerWidth / 330, window.innerHeight / 176);
+  document.getElementById("root").style.transform = "scale(" + z + ")";
+}
+window.addEventListener("resize", fit);
+fit();
+
+// ---- value helpers ----
+function toNorm(p, v) { return p.log ? Math.log(v / p.min) / Math.log(p.max / p.min) : (v - p.min) / (p.max - p.min); }
+function fromNorm(p, n) {
+  n = Math.min(1, Math.max(0, n));
+  return p.log ? p.min * Math.pow(p.max / p.min, n) : p.min + n * (p.max - p.min);
+}
+function fmtNum(p, v) {
+  if (p.unit === "dB") return (v > 0 ? "+" : "") + v.toFixed(1);
+  if (p.unit === "Hz") return v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 1 : 2) + "k" : String(Math.round(v));
+  return String(Math.round(v));
+}
+
+// ---- the studio's knob: 1.5 px track open at the bottom by PI/5 on each side, arc from the anchor, 2.5 px indicator ----
+const SVGNS = "http://www.w3.org/2000/svg";
+const HALF = 144; // degrees either side of straight up (360 - 72 = 288 swept)
+function polar(c, r, deg) { const a = (deg - 90) * Math.PI / 180; return [c + r * Math.cos(a), c + r * Math.sin(a)]; }
+function arcPath(c, r, a0, a1) {
+  const [x0, y0] = polar(c, r, a0), [x1, y1] = polar(c, r, a1);
+  return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${Math.abs(a1 - a0) > 180 ? 1 : 0} ${a1 > a0 ? 1 : 0} ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+function mk(tag, attrs) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
+
+const setHover = (id) => { if (hovered !== id) { hovered = id; send({ t: "hov", id }); } };
+
+function makeKnob(index, size) {
+  const p = P[index], c = size / 2, r = size / 2 - 3;
+  const el = document.createElement("div"); el.className = "knob";
+  const svg = mk("svg", { width: size, height: size, viewBox: `0 0 ${size} ${size}` });
+  const track = mk("path", { d: arcPath(c, r, -HALF, HALF), stroke: "hsl(197,12%,24%)", "stroke-width": 1.5, fill: "none", "stroke-linecap": "round" });
+  const arc = mk("path", { stroke: "hsl(197,31%,91%)", "stroke-width": 1.5, fill: "none", "stroke-linecap": "round" });
+  const ptr = mk("line", { stroke: "hsl(197,31%,91%)", "stroke-width": 2.5, "stroke-linecap": "round" });
+  svg.append(track, arc, ptr);
+  const val = document.createElement("div"); val.className = "val";
+  const name = document.createElement("div"); name.className = "name"; name.textContent = p.name;
+  el.append(svg, val, name);
+  const bipolar = p.min < 0 && p.max > 0;
+
+  function draw() {
+    const ang = -HALF + toNorm(p, values[index]) * 2 * HALF;
+    const anchor = bipolar ? -HALF + toNorm(p, 0) * 2 * HALF : -HALF;
+    const a0 = Math.min(anchor, ang), a1 = Math.max(anchor, ang);
+    arc.setAttribute("d", a1 - a0 < 0.5 ? "" : arcPath(c, r, a0, a1));
+    const [x0, y0] = polar(c, r - size * 0.25, ang), [x1, y1] = polar(c, r - 1, ang);
+    ptr.setAttribute("x1", x0); ptr.setAttribute("y1", y0); ptr.setAttribute("x2", x1); ptr.setAttribute("y2", y1);
+    val.innerHTML = fmtNum(p, values[index]) + "<i>" + p.unit + "</i>";
+    const col = dragging.has(index) ? "hsl(189,100%,65%)" : "hsl(197,31%,91%)";
+    arc.setAttribute("stroke", col); ptr.setAttribute("stroke", col);
+  }
+  knobs[index] = { draw };
+
+  // Hover goes to the host, so openDAW's parameter menu (right-click) and value entry (double-click) work here.
+  // The page itself has no double-click, right-click or wheel handling, and never calls preventDefault.
+  el.addEventListener("pointerenter", () => setHover(p.id));
+  el.addEventListener("pointerleave", () => { if (dragging.size === 0) setHover(-1); });
+
+  let start = null;
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.ctrlKey) return;           // ctrl+click is macOS's right-click
+    el.setPointerCapture(e.pointerId);
+    start = { y: e.clientY, n: toNorm(p, values[index]) };
+    dragging.add(index); el.classList.add("active");
+    setHover(p.id);
+    send({ t: "g", id: p.id, b: 1 });
+    draw();
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!start) return;
+    const z = Math.min(window.innerWidth / 330, window.innerHeight / 176) || 1;
+    const sens = (e.shiftKey ? 700 : 140) * z;
+    setValue(index, fromNorm(p, start.n + (start.y - e.clientY) / sens), true);
+  });
+  const end = (e) => {
+    if (!start) return;
+    start = null; dragging.delete(index); el.classList.remove("active");
+    send({ t: "g", id: p.id, b: 0 });
+    if (!el.matches(":hover")) setHover(-1);
+    draw();
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+  draw();
+  return el;
+}
+
+function setValue(i, v, notify) {
+  const p = P[i];
+  v = Math.min(p.max, Math.max(p.min, v));
+  if (v === values[i] && !notify) return;
+  values[i] = v;
+  if (knobs[i]) knobs[i].draw(); else if (i >= 10) bandDraw[(i - 10) >> 1]();
+  if (notify) send({ t: "set", id: p.id, v: v });
+}
+
+// ---- band displays (like Xfer OTT): drag the lines for the thresholds, drag between them to move both ----
+const grFill = [], lvlFill = [], grText = [], bandDraw = [];
+const RANGE = 72;   // display shows 0 dB (top) to -72 dB (bottom)
+const r1 = (v) => Math.round(v * 10) / 10;
+
+function makeDisplay(b) {
+  const idD = 10 + 2 * b, idU = 11 + 2 * b;
+  const disp = document.createElement("div"); disp.className = "disp";
+  const zd = document.createElement("div"); zd.className = "zd";
+  const zu = document.createElement("div"); zu.className = "zu";
+  const lvl = document.createElement("div"); lvl.className = "lvl";
+  const ld = document.createElement("div"); ld.className = "ln d";
+  const lu = document.createElement("div"); lu.className = "ln u";
+  disp.append(zd, zu, lvl, ld, lu);
+  const thr = document.createElement("small"); thr.className = "thr";
+  const td = document.createElement("span"); td.className = "d";
+  const tu = document.createElement("span"); tu.className = "u";
+  thr.append(td, tu);
+  lvlFill[b] = lvl;
+
+  bandDraw[b] = () => {
+    const d = values[idD], u = values[idU];
+    const pd = -d / RANGE * 100, pu = -u / RANGE * 100;
+    zd.style.height = pd + "%"; ld.style.top = pd + "%";
+    zu.style.height = (100 - pu) + "%"; lu.style.top = pu + "%";
+    td.textContent = Math.round(d); tu.textContent = Math.round(u);
+  };
+  bandDraw[b]();
+
+  const dbAt = (e) => { const r = disp.getBoundingClientRect(); return Math.max(-RANGE, Math.min(0, -RANGE * (e.clientY - r.top) / r.height)); };
+  const TOL = 7; // dB
+  // which control sits under the pointer: the downward line, the upward line, or the zone between them (both)
+  const pick = (db) => {
+    const d = values[idD], u = values[idU];
+    const dd = Math.abs(db - d), du = Math.abs(db - u);
+    if (dd <= TOL && dd <= du) return "d";
+    if (du <= TOL) return "u";
+    return (db < d && db > u) ? "both" : (dd < du ? "d" : "u");
+  };
+  const ids = (mode) => mode === "both" ? [idD, idU] : [mode === "d" ? idD : idU];
+
+  disp.addEventListener("pointermove", (e) => {
+    if (!drag) { setHover(pick(dbAt(e)) === "u" ? idU : idD); return; }
+    const delta = dbAt(e) - drag.db;
+    if (drag.mode === "d") {
+      setValue(idD, r1(Math.max(drag.u, Math.min(0, drag.d + delta))), true);
+    } else if (drag.mode === "u") {
+      setValue(idU, r1(Math.max(-RANGE, Math.min(drag.d, drag.u + delta))), true);
+    } else {
+      const dl = Math.max(-RANGE - drag.u, Math.min(0 - drag.d, delta));
+      setValue(idD, r1(drag.d + dl), true);
+      setValue(idU, r1(drag.u + dl), true);
+    }
+  });
+  disp.addEventListener("pointerenter", (e) => setHover(pick(dbAt(e)) === "u" ? idU : idD));
+  disp.addEventListener("pointerleave", () => { if (!drag) setHover(-1); });
+
+  let drag = null;
+  disp.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.ctrlKey) return;
+    disp.setPointerCapture(e.pointerId);
+    const db = dbAt(e), mode = pick(db);
+    drag = { mode, db, d: values[idD], u: values[idU] };
+    ids(mode).forEach(id => { dragging.add(id); send({ t: "g", id, b: 1 }); });
+    setHover(mode === "u" ? idU : idD);
+  });
+  const end = () => {
+    if (!drag) return;
+    ids(drag.mode).forEach(id => { dragging.delete(id); send({ t: "g", id, b: 0 }); });
+    drag = null;
+    if (!disp.matches(":hover")) setHover(-1);
+  };
+  disp.addEventListener("pointerup", end);
+  disp.addEventListener("pointercancel", end);
+  return { disp, thr };
+}
+
+// ---- meters: orange = gain reduction, green = boost, blue = band level ----
+function setMeters(g, l) {
+  for (let b = 0; b < 3; b++) {
+    const gdb = Math.max(-24, Math.min(24, g[b]));
+    const f = grFill[b], h = Math.abs(gdb) / 24 * 50;
+    if (gdb >= 0) { f.style.background = "var(--boost)";  f.style.top = (50 - h) + "%"; f.style.height = h + "%"; }
+    else          { f.style.background = "var(--reduce)"; f.style.top = "50%";           f.style.height = h + "%"; }
+    lvlFill[b].style.height = ((Math.max(-RANGE, Math.min(0, l[b])) + RANGE) / RANGE * 100) + "%";
+    grText[b].textContent = (gdb > 0 ? "+" : "") + gdb.toFixed(0);
+  }
+}
+
+// ---- build ----
+(function build() {
+  const bands = document.getElementById("bands");
+  ["low", "mid", "high"].forEach((name, b) => {
+    const col = document.createElement("div"); col.className = "band";
+    const h = document.createElement("h5"); h.textContent = name;
+    const meters = document.createElement("div"); meters.className = "meters";
+    const { disp, thr } = makeDisplay(b);
+    meters.append(disp, thr);
+
+    const grm = document.createElement("div"); grm.className = "grm";
+    const gr = document.createElement("div"); gr.className = "bar";
+    gr.innerHTML = '<div class="mid"></div>';
+    const gf = document.createElement("div"); gf.className = "fill"; gr.appendChild(gf);
+    const gt = document.createElement("small"); gt.className = "gr"; gt.textContent = "0";
+    grm.append(gr, gt); grFill[b] = gf; grText[b] = gt;
+    meters.appendChild(grm);
+
+    col.append(h, meters, makeKnob(4 + b, 36));
+    bands.appendChild(col);
+  });
+
+  const side = document.getElementById("side");
+  // a 3 x 3 matrix:   Depth  Upward  Downward  /  Time  Low/Mid  Mid/High  /  In  Out  Mix
+  [0, 8, 9, 1, 16, 17, 2, 3, 7].forEach(i => {
+    const cell = document.createElement("div"); cell.className = "cell";
+    cell.appendChild(makeKnob(i, 36));
+    side.appendChild(cell);
+  });
+  setMeters([0, 0, 0], [-72, -72, -72]);
+})();
+
+// ---- connect ----
+if (inHost) {
+  send({ t: "hello" });
+  let last = 0;
+  (function poll(ts) {
+    if (ts - last >= 33) { last = ts; send({ t: "poll" }); }
+    requestAnimationFrame(poll);
+  })(0);
+} else {
+  // opened in a plain browser: animate fake meters so the layout can be judged
+  let t = 0;
+  setInterval(() => {
+    t += 0.05;
+    const d = values[0] / 100;
+    setMeters([0, 1, 2].map(b => d * 14 * Math.sin(t + b * 1.7)), [0, 1, 2].map(b => -30 - 25 * Math.abs(Math.sin(t * 0.7 + b))));
+  }, 50);
+}
+</script>
+</body>
+</html>
