@@ -1,0 +1,20 @@
+{
+  "author": {
+    "name": "CreativeAct Technologies",
+    "github": "CreativeActTech"
+  },
+  "credits": "Built on the CLAP headers by free-audio (MIT) and the openDAW WebCLAP kit (MIT).",
+  "description": "ufo.wave by CreativeAct Technologies: visual wavetable synthesizer with a 300-preset bank spanning EDM, hip hop and ambient, two oscillators, an FM routing matrix, three assignable LFO envelopes, Env 2/3, tempo-synced LFOs, filter, drive, chorus, delay and reverb.",
+  "license": "MIT",
+  "name": "ufo.wave",
+  "tags": [
+    "wavetable",
+    "synthesizer",
+    "fm",
+    "lfo",
+    "modulation",
+    "effects",
+    "edm",
+    "ambient"
+  ]
+}
