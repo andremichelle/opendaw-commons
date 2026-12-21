@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ufo.wave</title>
+    <link rel="stylesheet" href="opendaw-page/panel.css">
+    <style>
+        #stage {position: absolute; left: 0; top: 0; transform-origin: 0 0}
+        .kit-waiting {padding: 8px; font-size: 9px; color: var(--value)}
+        /* the Big View editor: visual sections, each a picture of its sound with its controls under it */
+        .wf-section {
+            position: absolute; box-sizing: border-box; padding: 10px 12px;
+            background: hsl(197, 14%, 10%); border: 1px solid rgba(185, 189, 164, 0.14); border-radius: 6px;
+        }
+        .wf-title {
+            font-size: 11px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase;
+            color: var(--label); margin-bottom: 6px;
+        }
+        .wf-title span {color: var(--blue); letter-spacing: 0; text-transform: none; font-weight: 400}
+        .wf-canvas {display: block; width: 100%}
+        .wf-controls {display: flex; gap: 18px; align-items: flex-start; margin-top: 8px}
+        .wf-rows {display: flex; flex-direction: column; gap: 2px; margin-top: 6px}
+        .wf-rowline {display: flex; gap: 18px}
+        .wf-env-row {display: flex; gap: 10px; align-items: flex-start; margin-top: 4px}
+        .wf-env-label {font-size: 9px; letter-spacing: 0.1em; color: var(--label); width: 44px; padding-top: 6px}
+        .wf-fm-grid {display: grid; grid-template-columns: 34px 1fr 1fr; gap: 8px; align-items: stretch}
+        .wf-fm-head, .wf-fm-row {font-size: 9px; color: var(--value); align-self: center; text-align: center}
+        .wf-fm-pad {
+            position: relative; height: 60px; border: 1px solid rgba(185, 189, 164, 0.35);
+            border-radius: 4px; overflow: hidden; cursor: default;
+            background: rgba(255, 255, 255, 0.03); user-select: none; -webkit-user-select: none;
+        }
+        .wf-fm-fill {position: absolute; left: 0; right: 0; bottom: 0; background: rgba(56, 189, 248, 0.45)}
+        .wf-fm-pad .tag {position: absolute; left: 6px; top: 4px; font-size: 10px; color: var(--label)}
+        .wf-fm-pad .pct {position: absolute; right: 6px; bottom: 4px; font-size: 10px; color: var(--value)}
+        .wf-fm-pad canvas {position: absolute; left: 30px; right: 4px; top: 18px; width: calc(100% - 34px); height: 42px}
+        .wf-presets {
+            position: absolute; left: 16px; top: 16px; width: 948px; height: 36px; box-sizing: border-box;
+            display: flex; align-items: center; gap: 10px; padding: 6px 12px;
+            background: hsl(197, 14%, 10%); border: 1px solid rgba(185, 189, 164, 0.14); border-radius: 6px;
+        }
+        .wf-presets .wf-title {margin-bottom: 0}
+        .wf-presets select, .wf-presets button {
+            background: rgba(255,255,255,0.06); color: var(--label); border: 1px solid rgba(185,189,164,0.35);
+            border-radius: 4px; font-size: 11px; padding: 3px 6px;
+        }
+        .wf-presets select {flex: 1; min-width: 0}
+        .wf-presets .count {font-size: 10px; color: var(--value); min-width: 92px; text-align: right}
+        .wf-footer {
+            position: absolute; right: 16px; bottom: 5px;
+            font-size: 9px; color: var(--value); letter-spacing: 0.04em;
+        }
+    </style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="opendaw-page/panel.js"></script>
+<script src="opendaw-kit.js"></script>
+<script>
+    // ufo.wave by CreativeAct Technologies. Visual first: the panel shows the wavetable stack and envelope,
+    // the Big View window is a visual editor where every section is a picture of its sound.
+    // Parameter ids match plugin.cpp:
+    // 0 Osc1 Pos, 1 Unison, 2 Detune, 3 Sub, 4 Cutoff, 5 Res, 6 Filt Env, 7 Attack, 8 Decay, 9 Sustain,
+    // 10 Release, 11 LFO1 Rate, 12 LFO1 Amt, 13 LFO1 Dest, 14 LFO1 Wave, 15 Drive, 16 Chorus, 17 Delay,
+    // 18 Reverb, 19 Volume, 20 LFO1 Env, 21 to 25 LFO2 Rate/Amt/Dest/Wave/Env,
+    // 26 to 30 LFO3 Rate/Amt/Dest/Wave/Env, 31 Osc2 Pos, 32 Osc2 Tune, 33 Osc1 Lvl, 34 Osc2 Lvl,
+    // 35 FM 1>2, 36 FM 2>1, 37 FM 1>1, 38 FM 2>2, 39 Osc2 Fine, 40 to 43 Env2 ADSR,
+    // 44 to 47 Env3 ADSR, 48 Env3 Amt, 49 Env3 Dest, 50/51 LFO1 Sync/Div, 52/53 LFO2, 54/55 LFO3,
+    // 56/57/58 LFO Trig. Graphs and matrix cells are readouts: every control is a visible kit
+    // knob or parameter row, custom drag surfaces do not receive gestures in the host window.
+    // Meters: 0/1 peaks, 2 LFO1 value, 3 Osc1 position, 4 amp envelope, 5 LFO2 value, 6 LFO3 value,
+    // 7/8/9 LFO envelope levels, 10 Osc2 position, 11 FM matrix activity, 12 Env2 level, 13 Env3 level.
+    const waveAmp = (k, t) => {
+        if (k === 1) return 1
+        const rolloff = 2.2 - 1.7 * t
+        const oddBoost = 1 + 1.4 * Math.max(0, t - 0.6) / 0.4
+        const evenCut = 1 - 0.65 * Math.max(0, t - 0.6) / 0.4
+        const centre = 2 + 36 * t * t
+        const width = 2 + 6 * t
+        const bump = Math.exp(-((k - centre) ** 2) / (2 * width * width)) * (0.5 + 1.5 * t) / Math.sqrt(k)
+        return Math.pow(k, -rolloff) * (k % 2 === 1 ? oddBoost : evenCut) + 0.35 * bump
+    }
+    // one wavetable frame as points, normalised, in a box
+    const waveCache = new Map()
+    const wavePoints = (t, x, y, w, h, count = 96) => {
+        const key = t.toFixed(3) + "/" + count
+        let entry = waveCache.get(key)
+        if (entry === undefined) {
+            const samples = []
+            let peak = 0.001
+            for (let i = 0; i <= count; i++) {
+                let sum = 0
+                for (let k = 1; k <= 40; k++) sum += waveAmp(k, t) * Math.sin(2 * Math.PI * k * i / count)
+                samples.push(sum)
+                peak = Math.max(peak, Math.abs(sum))
+            }
+            entry = {samples, peak}
+            waveCache.set(key, entry)
+        }
+        return entry.samples.map((sum, i) => [x + i / count * w, y + h / 2 - sum / entry.peak * h / 2])
+    }
+    // the ADSR shape as points in a box, segment widths on a square-root time scale
+    const envPoints = (kit, x, y, w, h, base = 7) => {
+        const a = Math.sqrt(kit.value(base) / 2000), d = Math.sqrt(kit.value(base + 1) / 4000)
+        const s = kit.value(base + 2) / 100, r = Math.sqrt(kit.value(base + 3) / 4000), hold = 0.35
+        const total = a + d + hold + r
+        const at = fraction => x + fraction / total * w
+        const level = value => y + h - value * h
+        const points = [[x, level(0)]]
+        for (let i = 1; i <= 12; i++) points.push([at(a * i / 12), level(i / 12)])
+        for (let i = 1; i <= 16; i++) {
+            const f = i / 16
+            points.push([at(a + d * f), level(s + (1 - s) * Math.exp(-3 * f))])
+        }
+        points.push([at(a + d + hold), level(s)])
+        for (let i = 1; i <= 16; i++) {
+            const f = i / 16
+            points.push([at(a + d + hold + r * f), level(s * Math.exp(-3 * f))])
+        }
+        return {points, marks: [at(a), at(a + d), at(a + d + hold)], a, d, s, r, hold, total, at, level}
+    }
+    const lfoAt = (shape, phase) => {
+        if (shape === 1) return phase < 0.5 ? phase * 4 - 1 : 3 - phase * 4
+        if (shape === 2) return phase * 2 - 1
+        if (shape === 3) return phase < 0.5 ? 1 : -1
+        return Math.sin(2 * Math.PI * phase)
+    }
+
+    // PRESET BANK START: 300 presets, 15 categories of 20: 200 EDM, 60 hip hop, 40 ambient. Each preset is a full
+    // 59-parameter patch generated from a category recipe plus seeded musical variation,
+    // so the bank stays compact and every load resets the whole sound. Loading writes real
+    // host parameters, so the patch saves in the project and every knob stays true.
+    const PRESET_DEF = [35,3,14,20,6500,25,35,5,350,70,300, 0.8,30,0,0,15,20,18,22,-8,0,
+        0.35,0,1,0,250, 2,0,3,1,0, 35,0,100,0,0,0,0,0,0,
+        5,350,70,300, 5,350,70,300,0,11, 0,4,0,4,0,4, 1,1,1]
+    const PRESET_CATS = [
+        ["Bass", ["Reese Pressure","Acid Line","Wobble Core","Neuro Growl","Deep Roller","Techno Rumble","House Groove Bass","Future Bass Drop","Electro Funk Bass","Dubstep Saw","Trance Offbeat","Hardstyle Punch","Garage Warp","Drumfunk Reese","Minimal Pulse","Big Room Bass","Psy Rolling","Breaks Bass","Wave Sub Drive","Trap 808 Growl"]],
+        ["Lead", ["Supersaw Anthem","Big Room Lead","Trance Gate Lead","Electro Screech","Hardstyle Lead","Future Lead","Progressive Lead","Acid Lead","Wave Lead","Dubstep Lead","Techno Stab Lead","House Piano Lead","Garage Lead","Neuro Lead","Psy Lead","Breakbeat Lead","Tropical Lead","Chillwave Lead","Rave Lead","Festival Saw"]],
+        ["Pad", ["Warm Analog Pad","Trance Pad","Future Bass Pad","Chillwave Pad","Cinematic Pad","Deep House Pad","Wave Atmosphere","Ambient Wash","Progressive Pad","Electro Pad","Garage Pad","Downtempo Pad","Melodic Techno Pad","Breaks Pad","Liquid Pad","Psy Pad","Big Room Pad","Lo Fi Pad","Night Drive Pad","Glass Pad"]],
+        ["Pluck", ["Tropical Pluck","Future Pluck","House Pluck","Trance Pluck","Deep Pluck","Wave Pluck","Melodic Pluck","Electro Pluck","Garage Pluck","Progressive Pluck","Acid Pluck","Chill Pluck","Big Room Pluck","Techno Pluck","Liquid Pluck","Psy Pluck","Breaks Pluck","Night Pluck","Glass Pluck","Festival Pluck"]],
+        ["Chord", ["Deep House Chord","Rave Stab","Hoover Chord","Future Chord","Wave Chord","Techno Chord","Garage Organ Chord","Progressive Chord","Trance Chord","Electro Chord","House Stab","Melodic Chord","Breaks Chord","Liquid Chord","Psy Chord","Big Room Chord","Chill Chord","Night Chord","Festival Chord","Warehouse Chord"]],
+        ["Arp", ["Trance Arp","Acid Arp","Wave Arp","Progressive Arp","Electro Arp","House Arp","Techno Arp","Future Arp","Garage Arp","Melodic Arp","Psy Arp","Breaks Arp","Liquid Arp","Big Room Arp","Chill Arp","Night Arp","Glass Arp","Festival Arp","Warehouse Arp","Rolling Arp"]],
+        ["Keys", ["FM Keys","House Piano","Deep Keys","Wave Keys","Electric Piano","Trance Keys","Garage Keys","Chill Keys","Melodic Keys","Electro Keys","Liquid Keys","Night Keys","Glass Keys","Warehouse Keys","Progressive Keys","Breaks Keys","Tropical Keys","Lo Fi Keys","Festival Keys","Analog Keys"]],
+        ["FX", ["Laser Zap","Siren Rise","Riser Sweep","Downlifter","Noise Sweep Synth","Pitch Fall","Alarm Tone","Space Ping","Metal Hit","Reverse Swell","Impact Synth","Whoosh Tone","Zap Bass FX","Siren Dub","Rave Alarm","Wave FX","Techno FX","Psy FX","Festival FX","Warehouse FX"]],
+        ["Drum Synth", ["808 Kick Synth","909 Kick Synth","Tom Synth","Clap Tone","Snare Body","Kick Punch","Sub Drop","Perc Blip","Wood Block Synth","Metal Perc","Kick Rumble","Tom Fill","Snare Snap","Hat Tone","Rim Tone","Cowbell Synth","Kick Drive","Deep Tom","Perc Stab","Drum Machine Kick"]],
+        ["Texture", ["Night Texture","Wave Texture","Rain Synth","Dust Texture","Ghost Texture","Tape Texture","Ambient Drone","Dark Drone","Glass Drone","Sub Drone","Choir Texture","Formant Texture","Metal Texture","Space Texture","Warehouse Texture","Liquid Texture","Psy Texture","Breaks Texture","Festival Texture","Deep Texture"]],
+        ["Hip Hop 808 & Bass", ["Midnight 808","Boom Bap Sub","Trap Glide 808","Dusty 808","Southside Sub","Lo Fi Bass","Phonk Cowbell Bass","Drill Slide Bass","West Coast Bass","Soul Sample Bass","Vinyl Sub","Night Drive 808","Grimy Bass","Memphis Bass","Chopped Bass","Velvet 808","Concrete Sub","Golden Era Bass","Hazy Trap Bass","Basement 808"]],
+        ["Hip Hop Keys & Chords", ["Dusty Rhodes","Soul Chord","Jazz Club Keys","Lo Fi Piano","Vinyl Keys","Midnight Chord","Boom Bap Keys","Warm Organ Chord","Tape Piano","Neosoul Keys","Chopped Soul Chord","Rainy Window Keys","Velvet Chord","Sampled Piano","Dusk Keys","Golden Keys","Smoky Chord","Basement Piano","Hazy Keys","Sunday Morning Chord"]],
+        ["Hip Hop Melody", ["Dark Pluck","Memphis Lead","Phonk Bell","Drill Piano Lead","Trap Bell","Haunted Melody","Music Box Trap","Dark Arp","Soul Flute Synth","Grimy Lead","Night Bell","Chopped Melody","Velvet Pluck","Concrete Lead","Hazy Arp","Basement Bell","Golden Melody","Smoky Lead","Rain Pluck","Midnight Bell"]],
+        ["Ambient Pad", ["Slow Dawn Pad","Deep Space Pad","Rainforest Pad","Frozen Lake Pad","Warm Nebula","Tidal Pad","Forest Mist Pad","Solar Wind Pad","Quiet Cathedral","Ocean Floor Pad","Aurora Pad","Desert Night Pad","Cloud Chamber","Slow Bloom Pad","Glacier Pad","Ember Pad","Moonlit Pad","Horizon Pad","Drifting Pad","Sanctuary Pad"]],
+        ["Ambient Drone & Texture", ["Deep Earth Drone","Cosmic Drone","Rain Drone","Wind Texture","Ocean Drone","Temple Drone","Starfield Texture","Fog Drone","Subterranean Drone","Aurora Drone","Tape Loop Drone","Crystal Cave","Night Insects Synth","Slow Machine Drone","Choir of Glass","Distant Thunder Synth","Meditation Drone","Void Texture","Ancient Drone","Weightless Texture"]]
+    ]
+    const presetValues = index => {
+        const cat = Math.floor(index / 20), i = index % 20
+        const v = PRESET_DEF.slice()
+        const rnd = salt => {
+            const x = Math.sin((index + 1) * 127.1 + salt * 311.7) * 43758.5453
+            return x - Math.floor(x)
+        }
+        const span = (salt, low, high) => low + rnd(salt) * (high - low)
+        const pick = (salt, list) => list[Math.floor(rnd(salt) * list.length) % list.length]
+        const set = (id, value) => {v[id] = value}
+        // shared musical variation
+        set(0, span(1, 15, 90)); set(31, span(2, 10, 95))
+        set(32, pick(3, [0, 0, 12, -12, 7, 5])); set(39, span(4, -18, 18))
+        set(33, span(5, 65, 100)); set(34, span(6, 0, 85))
+        set(35, span(7, 0, 55)); set(36, span(8, 0, 45)); set(37, span(9, 0, 40)); set(38, span(10, 0, 40))
+        set(5, span(11, 8, 70)); set(6, span(12, 0, 80))
+        set(15, span(13, 0, 55)); set(16, span(14, 0, 45)); set(17, span(15, 0, 45)); set(18, span(16, 0, 55))
+        set(40, span(17, 1, 30)); set(41, span(18, 80, 1600)); set(42, span(19, 0, 80)); set(43, span(20, 100, 1600))
+        set(44, span(21, 1, 200)); set(45, span(22, 100, 2000)); set(46, span(23, 0, 80)); set(47, span(24, 100, 2000))
+        // LFO 1 synced movement, LFO 2 slow drift, LFO 3 gated detail
+        set(11, span(25, 0.2, 8)); set(12, span(26, 0, 55)); set(13, pick(27, [0, 0, 1, 4, 12, 15, 17]))
+        set(14, pick(28, [0, 0, 1, 3])); set(20, pick(29, [0, 0, 250, 800]))
+        set(50, 1); set(51, pick(30, [4, 5, 6, 7, 8, 9, 10])); set(56, 1)
+        set(21, span(31, 0.05, 1.2)); set(22, span(32, 0, 35)); set(23, pick(33, [1, 12, 6, 16, 18]))
+        set(24, 0); set(25, span(34, 0, 1200)); set(52, 0); set(53, 4); set(57, 0)
+        set(26, span(35, 1, 14)); set(27, span(36, 0, 40)); set(28, pick(37, [3, 0, 2, 13, 14]))
+        set(29, pick(38, [0, 1, 3])); set(30, pick(39, [0, 100, 400])); set(54, 1)
+        set(55, pick(40, [7, 9, 10, 11])); set(58, 1)
+        set(48, span(41, 0, 45)); set(49, pick(42, [0, 1, 12, 15, 17, 11]))
+        const env = (a, d, s, r) => {set(7, a); set(8, d); set(9, s); set(10, r)}
+        if (cat === 0) { // Bass
+            set(1, pick(50, [1, 2, 3, 5, 7])); set(2, span(51, 4, 42)); set(3, span(52, 25, 85))
+            set(4, span(53, 250, 5200)); set(6, span(54, 25, 90)); env(span(55,1,8), span(56,120,900), span(57,35,95), span(58,60,500))
+            set(12, span(59, 15, 70)); set(13, 0); set(19, -11); set(32, pick(60, [0,0,-12])); set(34, span(61,20,90))
+        } else if (cat === 1) { // Lead
+            set(1, pick(50, [3, 5, 7, 7])); set(2, span(51, 10, 45)); set(3, span(52, 0, 25))
+            set(4, span(53, 4500, 16000)); env(span(55,1,20), span(56,150,900), span(57,55,100), span(58,120,900))
+            set(17, span(59, 10, 55)); set(18, span(60, 10, 60)); set(19, -12)
+        } else if (cat === 2) { // Pad
+            set(1, pick(50, [3, 5, 7])); set(2, span(51, 12, 48)); set(3, span(52, 0, 35))
+            set(4, span(53, 900, 9000)); env(span(55,120,1400), span(56,600,3000), span(57,55,100), span(58,700,3800))
+            set(16, span(59, 25, 75)); set(18, span(60, 30, 85)); set(19, -13); set(12, span(61,5,40))
+        } else if (cat === 3) { // Pluck
+            set(1, pick(50, [1, 2, 3])); set(2, span(51, 0, 25)); set(3, span(52, 0, 30))
+            set(4, span(53, 2500, 15000)); set(6, span(54, 35, 95)); env(1, span(56,90,650), span(57,0,35), span(58,80,700))
+            set(41, span(59, 60, 700)); set(42, span(60, 0, 30)); set(19, -10)
+        } else if (cat === 4) { // Chord
+            set(1, pick(50, [3, 5, 7])); set(2, span(51, 8, 40)); set(3, span(52, 0, 30))
+            set(4, span(53, 1800, 12000)); env(span(55,1,60), span(56,250,1400), span(57,25,90), span(58,200,1600))
+            set(16, span(59, 15, 60)); set(18, span(60, 15, 65)); set(19, -13)
+        } else if (cat === 5) { // Arp
+            set(1, pick(50, [1, 2, 3, 5])); set(2, span(51, 0, 35)); set(3, span(52, 0, 25))
+            set(4, span(53, 3000, 16000)); set(6, span(54, 20, 85)); env(1, span(56,70,500), span(57,0,45), span(58,60,600))
+            set(17, span(59, 20, 65)); set(27, span(60, 15, 55)); set(28, 3); set(19, -11)
+        } else if (cat === 6) { // Keys
+            set(1, pick(50, [1, 2, 3])); set(2, span(51, 0, 20)); set(3, span(52, 5, 40))
+            set(4, span(53, 2500, 14000)); set(35, span(54, 15, 75)); set(37, span(55, 0, 55))
+            env(1, span(56,250,1800), span(57,5,55), span(58,250,2200)); set(19, -10)
+        } else if (cat === 7) { // FX
+            set(1, pick(50, [1, 2, 3, 5])); set(2, span(51, 0, 50)); set(3, span(52, 0, 60))
+            set(4, span(53, 600, 17000)); env(span(55,1,500), span(56,200,3000), span(57,0,70), span(58,200,3800))
+            set(12, span(59, 35, 90)); set(13, pick(60, [2, 0, 1])); set(48, span(61, 30, 85)); set(49, 2)
+            set(44, span(62, 1, 900)); set(45, span(63, 300, 3500)); set(46, 0); set(19, -12)
+        } else if (cat === 8) { // Drum Synth
+            set(0, span(50, 0, 35)); set(31, span(51, 0, 50)); set(1, 1); set(2, 0); set(3, span(52, 35, 95))
+            set(4, span(53, 300, 9000)); set(6, span(54, 30, 95)); env(1, span(56,60,700), 0, span(58,40,500))
+            set(41, span(59, 40, 400)); set(42, 0); set(48, span(60, 35, 90)); set(49, 2)
+            set(44, 1); set(45, span(61, 50, 500)); set(46, 0); set(47, 80); set(19, -9)
+            set(17, span(62, 0, 20)); set(18, span(63, 0, 30))
+        } else if (cat === 10) { // Hip Hop 808 & Bass: sine weight, pitch drop, long tail
+            set(0, span(50, 0, 25)); set(31, span(51, 0, 30)); set(1, 1); set(2, 0); set(3, span(52, 55, 100))
+            set(4, span(53, 180, 1600)); set(5, span(54, 5, 35)); set(6, span(55, 10, 55))
+            env(1, span(56, 700, 2600), span(57, 25, 80), span(58, 300, 1800))
+            set(35, span(59, 0, 25)); set(36, span(60, 0, 20)); set(34, span(61, 0, 35)); set(32, pick(62, [0, 0, -12]))
+            set(48, span(63, 25, 70)); set(49, 2); set(44, 1); set(45, span(64, 60, 420)); set(46, 0)
+            set(15, span(65, 5, 45)); set(17, span(66, 0, 12)); set(18, span(67, 0, 18)); set(19, -9)
+        } else if (cat === 11) { // Hip Hop Keys & Chords: dusty FM, dark, worn
+            set(1, pick(50, [1, 2, 3])); set(2, span(51, 0, 18)); set(3, span(52, 5, 35))
+            set(4, span(53, 900, 6500)); set(5, span(54, 5, 40)); set(35, span(55, 20, 70)); set(37, span(56, 0, 45))
+            env(1, span(57, 350, 2200), span(58, 5, 50), span(59, 400, 2600))
+            set(16, span(60, 20, 65)); set(18, span(61, 15, 55)); set(15, span(62, 0, 30)); set(19, -11)
+            set(12, span(63, 0, 25)); set(22, span(64, 5, 35)); set(23, 1)
+        } else if (cat === 12) { // Hip Hop Melody: dark bells and plucks, space around notes
+            set(1, pick(50, [1, 2, 3])); set(2, span(51, 0, 22)); set(3, span(52, 0, 30))
+            set(4, span(53, 1400, 9500)); set(35, span(54, 25, 85)); set(37, span(55, 10, 65))
+            env(1, span(56, 180, 1400), span(57, 0, 40), span(58, 300, 2400))
+            set(17, span(59, 15, 55)); set(18, span(60, 20, 65)); set(19, -11)
+        } else if (cat === 13) { // Ambient Pad: slow swell, wide, washed
+            set(1, pick(50, [5, 7])); set(2, span(51, 18, 50)); set(3, span(52, 0, 40))
+            set(4, span(53, 700, 6500)); set(5, span(54, 5, 45))
+            env(Math.min(2000, span(55, 600, 3000)), span(56, 1200, 4000), span(57, 60, 100), span(58, 1800, 4000))
+            set(16, span(59, 40, 85)); set(18, span(60, 50, 95)); set(17, span(61, 5, 40)); set(19, -14)
+            set(12, span(62, 3, 30)); set(22, span(63, 15, 55)); set(23, pick(64, [1, 12, 0]))
+        } else if (cat === 14) { // Ambient Drone & Texture: near-static, evolving
+            set(1, pick(50, [3, 5, 7])); set(2, Math.min(50, span(51, 20, 55))); set(3, span(52, 20, 85))
+            set(4, span(53, 300, 5200)); set(5, span(54, 10, 65))
+            env(Math.min(2000, span(55, 900, 4000)), span(56, 2000, 4000), span(57, 70, 100), span(58, 2500, 4000))
+            set(16, span(59, 35, 85)); set(18, span(60, 55, 95)); set(22, span(61, 20, 65)); set(23, pick(62, [1, 12, 16, 18]))
+            set(35, span(63, 0, 60)); set(19, -15)
+        } else { // Texture
+            set(1, pick(50, [3, 5, 7])); set(2, span(51, 15, 50)); set(3, span(52, 10, 70))
+            set(4, span(53, 500, 8000)); env(span(55,300,2000), span(56,1000,4000), span(57,45,100), span(58,1000,4000))
+            set(16, span(59, 30, 80)); set(18, span(60, 40, 90)); set(22, span(61, 15, 55)); set(19, -14)
+        }
+        return v
+    }
+    const PRESET_NAMES = PRESET_CATS.flatMap(([cat, names]) => names.map(name => cat + " · " + name))
+    // PRESET BANK END
+
+    OpenDAWKit.start({
+        layout: [
+            {large: 0},
+            {knobs: [[1, "M"], [2, "M"], [3, "M"]]},
+            {knobs: [[4, "M"], [5, "M"], [6, "M"]]},
+            {knobs: [[7, "M"], [8, "M"], [9, "M"]]},
+            {knobs: [[10, "M"], [11, "M"], [12, "M"]]},
+            // Rows, not a stack of choices: LFO1 Dest now has 19 destinations, too many pills for the panel.
+            // The Big View shows destination, sync, division and trigger as visible parameter rows.
+            {labels: [13, 14, null]},
+            {knobs: [[15, "M"], [16, "M"], [17, "M"]]},
+            // Every parameter is on the panel, not only in the Big View: the LFO envelope
+            // parameters added in 1.1.0 sit here as minor-parameter rows, grouped by envelope.
+            {labels: [20, null, 21, 22, 23, 24, 25, null, 26, 27, 28, 29, 30]},
+            // Second oscillator and FM matrix, also panel rows so all 59 parameters are reachable here.
+            {labels: [31, 32, 39, 33, 34, null, 35, 36, 37, 38]},
+            {labels: [40, 41, 42, 43, null, 44, 45, 46, 47, 48, 49]},
+            {labels: [50, 51, 56, null, 52, 53, 57, null, 54, 55, 58]},
+            {knobs: [[18, "M"], [19, "M"], null]}
+        ],
+        display: {
+            width: 190,
+            draw: (context, width, height, kit) => {
+                const pos = kit.meters.length > 3 ? kit.meters[3] : kit.value(0) / 100
+                const lfo = kit.meters.length > 2 ? kit.meters[2] : 0
+                // the wavetable as a stack of frames, the sounding one bright
+                for (let frame = 0; frame <= 6; frame++) {
+                    const t = frame / 6
+                    const near = 1 - Math.min(1, Math.abs(t - pos) * 3)
+                    OpenDAWPanel.trace(context,
+                        wavePoints(t, 8 + frame * 5, 14 + frame * 3, width - 52, 74, 72),
+                        {width: 1 + near, alpha: 0.18 + near * 0.72})
+                }
+                OpenDAWPanel.caption(context, "WT " + Math.round(pos * 100) + "%", width - 2, 12, "right")
+                OpenDAWPanel.caption(context, "LFO1 " + kit.text(13), width - 2, 24, "right")
+                // the envelope under the wave
+                const env = envPoints(kit, 8, height - 58, width - 16, 32)
+                OpenDAWPanel.gridLine(context, 8, height - 26, width - 8, height - 26, true)
+                OpenDAWPanel.trace(context, env.points, {fill: height - 26, width: 1.25, alpha: 0.85})
+                // all three LFO envelope values as dots on their own scales
+                const lfoValues = [lfo,
+                    kit.meters.length > 5 ? kit.meters[5] : 0,
+                    kit.meters.length > 6 ? kit.meters[6] : 0]
+                lfoValues.forEach((value, i) => {
+                    const y = height - 18 + i * 7
+                    OpenDAWPanel.caption(context, "" + (i + 1), 2, y + 2, "left")
+                    OpenDAWPanel.gridLine(context, 12, y, width - 6, y, true)
+                    OpenDAWPanel.dot(context, 12 + (value * 0.5 + 0.5) * (width - 18), y)
+                })
+            }
+        },
+        window: {
+            build: (root, kit) => {
+                const section = (x, y, w, h, title, canvasHeight, controlIds) => {
+                    const box = document.createElement("div")
+                    box.className = "wf-section"
+                    box.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`
+                    const heading = document.createElement("div")
+                    heading.className = "wf-title"
+                    heading.innerHTML = title
+                    const canvas = document.createElement("canvas")
+                    canvas.className = "wf-canvas"
+                    canvas.style.height = canvasHeight + "px"
+                    box.append(heading, canvas)
+                    for (const row of controlIds) {
+                        const controls = document.createElement("div")
+                        controls.className = "wf-controls"
+                        for (const id of row) controls.append(kit.control(id, "M"))
+                        box.append(controls)
+                    }
+                    root.append(box)
+                    return {canvas, context: canvas.getContext("2d"), heading}
+                }
+                // Preset bank: 300 sounds, EDM, hip hop and ambient, in one grouped selector, prev/next beside it.
+                const presetBar = document.createElement("div")
+                presetBar.className = "wf-presets"
+                const presetTitle = document.createElement("div")
+                presetTitle.className = "wf-title"
+                presetTitle.innerHTML = "Presets <span>300 sounds: EDM, hip hop, ambient</span>"
+                const presetSelect = document.createElement("select")
+                presetSelect.setAttribute("aria-label", "Preset bank, 300 sounds, EDM, hip hop and ambient")
+                PRESET_CATS.forEach(([cat, names], catIndex) => {
+                    const group = document.createElement("optgroup")
+                    group.label = cat
+                    names.forEach((name, i) => {
+                        const option = document.createElement("option")
+                        option.value = String(catIndex * 20 + i)
+                        option.textContent = name
+                        group.append(option)
+                    })
+                    presetSelect.append(group)
+                })
+                const presetCount = document.createElement("div")
+                presetCount.className = "count"
+                presetCount.textContent = "choose a sound"
+                const loadPreset = index => {
+                    const values = presetValues(index)
+                    for (let id = 0; id < 59; id++) {kit.begin(id)}
+                    for (let id = 0; id < 59; id++) {kit.set(id, values[id])}
+                    for (let id = 0; id < 59; id++) {kit.end(id)}
+                    presetSelect.value = String(index)
+                    presetCount.textContent = String(index + 1).padStart(3, "0") + " / 200 · " + PRESET_CATS[Math.floor(index / 20)][0]
+                }
+                const stepPreset = delta => {
+                    const current = Number(presetSelect.value || 0)
+                    loadPreset((current + delta + 300) % 300)
+                }
+                const prevButton = document.createElement("button")
+                prevButton.textContent = "Prev"
+                prevButton.addEventListener("click", () => stepPreset(-1))
+                const nextButton = document.createElement("button")
+                nextButton.textContent = "Next"
+                nextButton.addEventListener("click", () => stepPreset(1))
+                presetSelect.addEventListener("change", () => loadPreset(Number(presetSelect.value)))
+                presetBar.append(presetTitle, prevButton, presetSelect, nextButton, presetCount)
+                root.append(presetBar)
+
+                const osc = section(16, 60, 560, 252, "Oscillators <span>1 + 2 wavetable, unison/detune/sub global</span>", 96,
+                    [[0, 33, 31, 34], [1, 2, 3, 32, 39]])
+                const matrix = section(592, 60, 372, 252, "FM Matrix <span>routing</span>", 196, [])
+                const filter = section(16, 560, 260, 224, "Filter <span>lowpass</span>", 96, [[4, 5, 6]])
+                const env = section(292, 560, 396, 224, "Envelopes <span>1 Amp · 2 Filter · 3 Mod</span>", 40, [])
+                const envBases = [7, 40, 44]
+                const envNames = ["Env 1", "Env 2", "Env 3"]
+                env.canvas.setAttribute("aria-label", "Envelope shapes: Env 1 bright, Env 2 and Env 3 faint")
+                envNames.forEach((name, index) => {
+                    const row = document.createElement("div")
+                    row.className = "wf-env-row"
+                    const label = document.createElement("div")
+                    label.className = "wf-env-label"
+                    label.textContent = name
+                    row.append(label)
+                    for (let i = 0; i < 4; i++) {row.append(kit.control(envBases[index] + i, "S"))}
+                    if (index === 2) {row.append(kit.control(48, "S"))}
+                    env.canvas.parentElement.append(row)
+                })
+                const envDestRow = document.createElement("div")
+                envDestRow.className = "wf-rows"
+                envDestRow.append(kit.row(49))
+                env.canvas.parentElement.append(envDestRow)
+                const fx = section(704, 560, 260, 224, "Effects", 96, [[15, 16, 17, 18, 19]])
+                // FM matrix cells are readouts. The visible knobs under the grid are the controls:
+                // custom drag surfaces receive no gestures in the host window.
+                matrix.canvas.style.display = "none"
+                const fmGrid = document.createElement("div")
+                fmGrid.className = "wf-fm-grid"
+                const fmIds = [[37, 35], [36, 38]]
+                const fmLabels = [["1>1", "1>2"], ["2>1", "2>2"]]
+                const fmPads = []
+                fmGrid.append(document.createElement("div"))
+                for (const head of ["to Osc1", "to Osc2"]) {
+                    const el = document.createElement("div")
+                    el.className = "wf-fm-head"
+                    el.textContent = head
+                    fmGrid.append(el)
+                }
+                for (let row = 0; row < 2; row++) {
+                    const rowLabel = document.createElement("div")
+                    rowLabel.className = "wf-fm-row"
+                    rowLabel.textContent = "Osc" + (row + 1)
+                    fmGrid.append(rowLabel)
+                    for (let col = 0; col < 2; col++) {
+                        const id = fmIds[row][col]
+                        const pad = document.createElement("div")
+                        pad.className = "wf-fm-pad"
+                        const fill = document.createElement("div")
+                        fill.className = "wf-fm-fill"
+                        const tag = document.createElement("div")
+                        tag.className = "tag"
+                        tag.textContent = fmLabels[row][col]
+                        const pct = document.createElement("div")
+                        pct.className = "pct"
+                        const preview = document.createElement("canvas")
+                        pad.append(fill, preview, tag, pct)
+                        fmGrid.append(pad)
+                        fmPads.push({id, pad, fill, pct, preview, row, col})
+                    }
+                }
+                const fmActivity = document.createElement("div")
+                fmActivity.className = "wf-fm-head"
+                fmActivity.style.textAlign = "right"
+                fmActivity.style.marginTop = "4px"
+                const fmKnobs = document.createElement("div")
+                fmKnobs.className = "wf-controls"
+                fmKnobs.style.justifyContent = "space-around"
+                fmKnobs.append(kit.control(37, "M"), kit.control(35, "M"),
+                    kit.control(36, "M"), kit.control(38, "M"))
+                matrix.canvas.parentElement.append(fmGrid, fmKnobs, fmActivity)
+                const footer = document.createElement("div")
+                footer.className = "wf-footer"
+                footer.textContent = "CreativeAct Technologies"
+                root.append(footer)
+
+                // Three LFO envelope modules. Destination, wave, sync, division and trigger are
+                // visible parameter rows: a row shows the current value and steps on click or drag.
+                const lfoDefs = [
+                    {rate: 11, amt: 12, dest: 13, wave: 14, env: 20, sync: 50, div: 51, trig: 56, meter: 2, envMeter: 7},
+                    {rate: 21, amt: 22, dest: 23, wave: 24, env: 25, sync: 52, div: 53, trig: 57, meter: 5, envMeter: 8},
+                    {rate: 26, amt: 27, dest: 28, wave: 29, env: 30, sync: 54, div: 55, trig: 58, meter: 6, envMeter: 9}
+                ]
+                const lfoModules = []
+                lfoDefs.forEach((def, index) => {
+                    const box = document.createElement("div")
+                    box.className = "wf-section"
+                    box.style.cssText = `left:${16 + index * 320}px;top:324px;width:308px;height:224px`
+                    const heading = document.createElement("div")
+                    heading.className = "wf-title"
+                    heading.innerHTML = "LFO " + (index + 1) + " <span>envelope</span>"
+                    const canvas = document.createElement("canvas")
+                    canvas.className = "wf-canvas"
+                    canvas.style.height = "56px"
+                    canvas.setAttribute("aria-label", "LFO " + (index + 1) + " waveform")
+                    const controls = document.createElement("div")
+                    controls.className = "wf-controls"
+                    controls.append(kit.control(def.rate, "M"), kit.control(def.amt, "M"), kit.control(def.env, "M"))
+                    const rows = document.createElement("div")
+                    rows.className = "wf-rows"
+                    const line = (a, b) => {
+                        const el = document.createElement("div")
+                        el.className = "wf-rowline"
+                        el.append(kit.row(a), kit.row(b))
+                        return el
+                    }
+                    rows.append(kit.row(def.dest), line(def.wave, def.trig), line(def.sync, def.div))
+                    box.append(heading, canvas, controls, rows)
+                    root.append(box)
+                    lfoModules.push({def, canvas, context: canvas.getContext("2d")})
+                })
+                osc.canvas.setAttribute("aria-label", "Oscillator wavetable stacks")
+                filter.canvas.setAttribute("aria-label", "Filter response curve")
+                fx.canvas.setAttribute("aria-label", "Effects chain amounts")
+
+                kit.onFrame(() => {
+                    // oscillators: each table as a stack, sounding frame bright, level as stack height
+                    {
+                        const {width, height} = OpenDAWPanel.fit(osc.canvas, osc.context, kit.zoom())
+                        const positions = [kit.meters.length > 3 ? kit.meters[3] : kit.value(0) / 100,
+                            kit.meters.length > 10 ? kit.meters[10] : kit.value(31) / 100]
+                        const levels = [kit.value(33) / 100, kit.value(34) / 100]
+                        for (let o = 0; o < 2; o++) {
+                            const x0 = 8 + o * width / 2, w = width / 2 - 70
+                            for (let frame = 0; frame <= 8; frame++) {
+                                const t = frame / 8
+                                const near = 1 - Math.min(1, Math.abs(t - positions[o]) * 2.5)
+                                const h = (height - 44) * Math.max(levels[o], 0.08)
+                                OpenDAWPanel.trace(osc.context,
+                                    wavePoints(t, x0 + frame * 6, 12 + frame * 3 + (height - 44 - h) / 2, w, h),
+                                    {width: 1 + near * 1.2, alpha: (0.14 + near * 0.76) * (0.35 + 0.65 * levels[o])})
+                            }
+                            OpenDAWPanel.caption(osc.context,
+                                "Osc" + (o + 1) + " " + Math.round(positions[o] * 100) + "%",
+                                x0 + width / 2 - 16, 14, "right")
+                            OpenDAWPanel.caption(osc.context, "lvl " + kit.text(o === 0 ? 33 : 34),
+                                x0 + width / 2 - 16, height - 6, "right")
+                        }
+                        const unison = Math.round(kit.value(1))
+                        OpenDAWPanel.caption(osc.context,
+                            unison + " unison, " + kit.text(2) + ", sub " + kit.text(3), 8, height - 6, "left")
+                    }
+                    // FM matrix pads: fill, percent and waveform preview follow the amount
+                    for (const item of fmPads) {
+                        const amount = kit.value(item.id) / 100
+                        item.fill.style.height = (amount * 100) + "%"
+                        item.pct.textContent = Math.round(kit.value(item.id)) + "%"
+                        const ctx = item.preview.getContext("2d")
+                        const w = item.preview.clientWidth || 100, h = 42
+                        if (item.preview.width !== w) {item.preview.width = w; item.preview.height = h}
+                        ctx.clearRect(0, 0, w, h)
+                        ctx.strokeStyle = "rgba(92, 200, 255, " + (0.35 + amount * 0.6) + ")"
+                        ctx.lineWidth = 1
+                        ctx.beginPath()
+                        for (let i = 0; i <= 48; i++) {
+                            const ph = i / 48
+                            const y = h / 2 - Math.sin(2 * Math.PI * ph +
+                                amount * 2.2 * Math.sin(2 * Math.PI * ph * (item.row === item.col ? 1 : 2))) * h * 0.32
+                            if (i === 0) {ctx.moveTo(ph * w, y)} else {ctx.lineTo(ph * w, y)}
+                        }
+                        ctx.stroke()
+                    }
+                    fmActivity.textContent = "matrix " +
+                        Math.round((kit.meters.length > 11 ? kit.meters[11] : 0) * 100) + "%"
+                    // filter: response curve on a log frequency axis, envelope shift dashed
+                    {
+                        const {width, height} = OpenDAWPanel.fit(filter.canvas, filter.context, kit.zoom())
+                        const cutoff = kit.value(4), res = kit.value(5) / 100, envAmt = kit.value(6) / 100
+                        const response = (freq, fc) => {
+                            const ratio = freq / fc
+                            const base = 1 / Math.sqrt(1 + ratio ** 4)
+                            const peak = res * 0.9 * Math.exp(-((Math.log2(ratio)) ** 2) / 0.08)
+                            return Math.min(1.25, base + peak * base)
+                        }
+                        const curve = fc => {
+                            const points = []
+                            for (let i = 0; i <= 96; i++) {
+                                const freq = 40 * Math.pow(18000 / 40, i / 96)
+                                points.push([8 + i / 96 * (width - 16),
+                                    height - 22 - response(freq, fc) / 1.25 * (height - 44)])
+                            }
+                            return points
+                        }
+                        for (const freq of [100, 1000, 10000]) {
+                            const x = 8 + Math.log(freq / 40) / Math.log(18000 / 40) * (width - 16)
+                            OpenDAWPanel.gridLine(filter.context, x, 10, x, height - 22, "grid")
+                            OpenDAWPanel.caption(filter.context, freq >= 1000 ? freq / 1000 + "k" : "" + freq, x, height - 10, "center")
+                        }
+                        const envLive = kit.meters.length > 12 ? kit.meters[12] : 0
+                        if (envAmt > 0.01 && envLive > 0.01) {
+                            OpenDAWPanel.trace(filter.context, curve(cutoff * Math.pow(2, envAmt * envLive * 4)),
+                                {width: 1, alpha: 0.35})
+                        }
+                        OpenDAWPanel.trace(filter.context, curve(cutoff),
+                            {fill: height - 22, width: 1.5, alpha: 0.95})
+                        // modulation brackets: Env 2 sweep up, any LFO linked to Cutoff sweep both ways
+                        const xOf = freq => 8 + Math.log(Math.min(18000, Math.max(40, freq)) / 40) /
+                            Math.log(18000 / 40) * (width - 16)
+                        const bracketY = 18
+                        filter.context.save()
+                        filter.context.strokeStyle = OpenDAWPanel.ink(0.55)
+                        filter.context.beginPath()
+                        filter.context.moveTo(xOf(cutoff), bracketY)
+                        filter.context.lineTo(xOf(cutoff * Math.pow(2, envAmt * 4)), bracketY)
+                        filter.context.stroke()
+                        filter.context.restore()
+                        for (const def of lfoDefs) {
+                            if (Math.round(kit.value(def.dest)) === 0 && kit.value(def.amt) > 0) {
+                                const oct = kit.value(def.amt) / 100 * 3
+                                filter.context.save()
+                                filter.context.strokeStyle = OpenDAWPanel.ink(0.35)
+                                filter.context.beginPath()
+                                filter.context.moveTo(xOf(cutoff * Math.pow(2, -oct)), bracketY + 6)
+                                filter.context.lineTo(xOf(cutoff * Math.pow(2, oct)), bracketY + 6)
+                                filter.context.stroke()
+                                filter.context.restore()
+                            }
+                        }
+                        // XY marker at (cutoff, resonance), readout only
+                        OpenDAWPanel.dot(filter.context, xOf(cutoff),
+                            10 + (1 - res) * (height - 32), 3)
+                        OpenDAWPanel.caption(filter.context, kit.text(4), width - 8, 14, "right")
+                        OpenDAWPanel.caption(filter.context, "env max +" + Math.round(envAmt * 4 * 12) + " st", width - 8, 26, "right")
+                    }
+                    // envelopes: Env 1 bright, Env 2 and Env 3 faint, live Env 1 level dot
+                    {
+                        const {width, height} = OpenDAWPanel.fit(env.canvas, env.context, kit.zoom())
+                        OpenDAWPanel.gridLine(env.context, 10, height - 6, width - 10, height - 6, true)
+                        envBases.forEach((base, index) => {
+                            const shape = envPoints(kit, 10, 4, width - 20, height - 12, base)
+                            OpenDAWPanel.trace(env.context, shape.points,
+                                index === 0 ? {fill: height - 6, width: 1.5, alpha: 0.95}
+                                            : {width: 1, alpha: 0.35})
+                        })
+                        if (kit.meters.length > 4 && kit.meters[4] > 0.01) {
+                            OpenDAWPanel.dot(env.context, width - 14,
+                                height - 6 - kit.meters[4] * (height - 12), 2)
+                        }
+                    }
+                    // LFO envelopes: two cycles of each shape, scaled by amount and the live envelope
+                    // level, with the fade-in outline and a moving phase dot
+                    for (const mod of lfoModules) {
+                        const {def, context} = mod
+                        const {width, height} = OpenDAWPanel.fit(mod.canvas, context, kit.zoom())
+                        const shape = Math.round(kit.value(def.wave)), depth = kit.value(def.amt) / 100
+                        const envMs = kit.value(def.env)
+                        const envLevel = kit.meters.length > def.envMeter ? kit.meters[def.envMeter] : 1
+                        const mid = height / 2
+                        const amp = (height / 2 - 10) * Math.max(depth * envLevel, 0.03)
+                        const fullAmp = (height / 2 - 10) * Math.max(depth, 0.03)
+                        OpenDAWPanel.gridLine(context, 8, mid, width - 8, mid, true)
+                        OpenDAWPanel.gridLine(context, 8, mid - fullAmp, width - 8, mid - fullAmp, "grid")
+                        OpenDAWPanel.gridLine(context, 8, mid + fullAmp, width - 8, mid + fullAmp, "grid")
+                        // fade-in outline: how the envelope opens across the first part of the display
+                        const fadeWidth = envMs <= 0 ? 0 : Math.sqrt(envMs / 4000) * (width - 16)
+                        if (fadeWidth > 4) {
+                            const outline = []
+                            for (let i = 0; i <= 48; i++) {
+                                const x = 8 + i / 48 * fadeWidth
+                                const level = 1 - Math.exp(-3 * i / 48)
+                                outline.push([x, mid - fullAmp * level])
+                            }
+                            OpenDAWPanel.trace(context, outline, {width: 1, alpha: 0.4})
+                            OpenDAWPanel.trace(context,
+                                outline.map(([x, y]) => [x, mid + (mid - y)]), {width: 1, alpha: 0.4})
+                        }
+                        // ghost at full amplitude so the waveshape stays readable near Amt 0
+                        const ghost = []
+                        for (let i = 0; i <= 128; i++) {
+                            const phase = i / 128 * 2
+                            ghost.push([8 + i / 128 * (width - 16),
+                                mid - lfoAt(shape, phase % 1) * (height / 2 - 10)])
+                        }
+                        OpenDAWPanel.trace(context, ghost, {width: 1, alpha: 0.22})
+                        const points = []
+                        for (let i = 0; i <= 128; i++) {
+                            const phase = i / 128 * 2
+                            points.push([8 + i / 128 * (width - 16), mid - lfoAt(shape, phase % 1) * amp])
+                        }
+                        OpenDAWPanel.trace(context, points, {width: 1.5, alpha: 0.95})
+                        const synced = Math.round(kit.value(def.sync)) === 1
+                        OpenDAWPanel.caption(context,
+                            (synced ? kit.text(def.div) + " sync" : kit.text(def.rate)) +
+                            " to " + kit.text(def.dest), width - 8, 11, "right")
+                        OpenDAWPanel.caption(context,
+                            envMs <= 0 ? "env instant" : "env " + kit.text(def.env), 8, height - 3, "left")
+                    }
+                    // effects: the chain as blocks, fill height is the amount
+                    {
+                        const {width, height} = OpenDAWPanel.fit(fx.canvas, fx.context, kit.zoom())
+                        const names = ["Drive", "Chorus", "Delay", "Reverb"]
+                        const blockW = (width - 16 - 3 * 14) / 4
+                        names.forEach((name, i) => {
+                            const amount = kit.value(15 + i) / 100
+                            const x = 8 + i * (blockW + 14)
+                            const top = 14, bottom = height - 26
+                            fx.context.save()
+                            fx.context.strokeStyle = "rgba(185, 189, 164, 0.35)"
+                            fx.context.strokeRect(x, top, blockW, bottom - top)
+                            fx.context.fillStyle = OpenDAWPanel.ink(0.35 + amount * 0.5)
+                            fx.context.fillRect(x, bottom - amount * (bottom - top), blockW, amount * (bottom - top))
+                            fx.context.restore()
+                            if (i < 3) OpenDAWPanel.caption(fx.context, ">", x + blockW + 7, (top + bottom) / 2, "center")
+                            OpenDAWPanel.caption(fx.context, name, x + blockW / 2, height - 15, "center")
+                            OpenDAWPanel.caption(fx.context, kit.text(15 + i), x + blockW / 2, height - 4, "center")
+                        })
+                        const peak = kit.meters.length > 1 ? Math.max(kit.meters[0], kit.meters[1]) : 0
+                        OpenDAWPanel.caption(fx.context, "out " + kit.text(19), width - 8, 12, "right")
+                        if (peak > 0.01) {
+                            fx.context.save()
+                            fx.context.fillStyle = OpenDAWPanel.ink(0.8)
+                            fx.context.fillRect(8, 6, Math.min(1, peak) * (width - 90), 3)
+                            fx.context.restore()
+                        }
+                    }
+                })
+            }
+        }
+    })
+</script>
+</body>
+</html>
