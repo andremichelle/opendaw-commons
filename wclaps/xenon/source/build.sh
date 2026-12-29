@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 cp page/index.html "$OUT/index.html"
+cp LICENSE NOTICES.md "$OUT/"
 em++ plugin/xenon.cpp -std=c++17 -O3 -fno-exceptions -fno-rtti -Wall -Wextra -I"$CLAP_INCLUDE" \
     -o "$OUT/module.wasm" -sSTANDALONE_WASM=1 --no-entry \
     -sEXPORTED_FUNCTIONS=_malloc,_free -Wl,--export=clap_entry \

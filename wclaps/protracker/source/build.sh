@@ -26,6 +26,7 @@ emcc plugin/protracker.c emu/ust.c emu/musashi/m68kcpu.c emu/musashi/m68kops.c -
 # the page builds outside source/, so its node_modules never land in the reviewed folder
 cp -R page "$WORK/page"
 (cd "$WORK/page" && npm ci --no-audit --no-fund --loglevel error && npx vite build --logLevel warn --outDir "$OUT")
+cp LICENSE LICENSE-AGPL-3.0.txt NOTICES.md "$OUT/"
 mkdir -p "$OUT/mods"
 for example in $EXAMPLES; do cp "mods/$example" "$OUT/mods/"; done
 node -e 'process.stdout.write(JSON.stringify(process.argv.slice(1)) + "\n")' $EXAMPLES > "$OUT/mods/index.json"
