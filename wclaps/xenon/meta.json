@@ -4,5 +4,6 @@
   "author": {"name": "André Michelle", "github": "andremichelle"},
   "tags": ["synth", "granular", "sampler", "spatial"],
   "license": "MIT",
-  "credits": "Built on the CLAP headers by free-audio (MIT)."
+  "credits": "Built on the CLAP headers by free-audio (MIT).",
+  "hidden": true
 }

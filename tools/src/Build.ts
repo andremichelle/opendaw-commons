@@ -4,7 +4,7 @@ import path from "node:path"
 import {execFileSync} from "node:child_process"
 import {isAbsent, isDefined, Optional} from "@opendaw/lib-std"
 import {Item, PresetFolders, PresetKind, scriptFileOf} from "./Layout.ts"
-import {Author, Meta, PresetMeta} from "./Meta.ts"
+import {Author, Meta, PresetMeta, WclapMeta} from "./Meta.ts"
 import {Presets} from "./Presets.ts"
 import {ProjectScripts} from "./ProjectScripts.ts"
 import {ItemDetails, Report} from "./Report.ts"
@@ -47,6 +47,8 @@ export type CommunityWclap = {
     readonly license: string
     readonly plugins: ReadonlyArray<WclapPlugin>
     readonly supersedes: ReadonlyArray<string>
+    // only written when true, the Studio takes a missing mark as listed
+    readonly hidden?: boolean
 }
 
 export type CommunityPreset = {
@@ -180,15 +182,19 @@ export namespace Build {
         const wclaps = items.filter(item => item.group === "wclaps").flatMap((item): ReadonlyArray<CommunityWclap> => {
             const built = options.wclaps?.get(item.path)
             if (isAbsent(built)) {return []}
+            const {name, license, credits, hidden} = readMeta(item) as WclapMeta
+            const previous = options.previousWclaps ?? []
+            // no project can use a hidden plugin that was never published, so it stays unpublished
+            if (hidden === true && !previous.some(entry => entry.slug === item.slug)) {return []}
             const directory = path.join(options.out, "wclaps")
             fs.mkdirSync(directory, {recursive: true})
             fs.writeFileSync(path.join(directory, `${built.uuid}.wclap`), built.bytes)
-            const {name, license, credits} = readMeta(item)
             return [{
                 uuid: built.uuid, slug: item.slug, name, size: built.bytes.byteLength,
                 url: `https://github.com/${options.repository}/tree/main/${item.path}`,
                 credits: credits ?? "", license, plugins: built.plugins,
-                supersedes: supersedesOf(item.slug, built.uuid, options.previousWclaps ?? [])
+                supersedes: supersedesOf(item.slug, built.uuid, previous),
+                ...(hidden === true ? {hidden} : {})
             }]
         })
         fs.mkdirSync(path.join(options.out, "wclaps"), {recursive: true})

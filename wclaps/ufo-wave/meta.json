@@ -16,5 +16,6 @@
     "effects",
     "edm",
     "ambient"
-  ]
+  ],
+  "hidden": true
 }

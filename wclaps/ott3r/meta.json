@@ -13,5 +13,6 @@
     "ott"
   ],
   "license": "MIT",
-  "credits": "Built on the CLAP headers by free-audio (MIT). The idea follows the OTT preset (Xfer Records, Ableton); this is an independent implementation."
+  "credits": "Built on the CLAP headers by free-audio (MIT). The idea follows the OTT preset (Xfer Records, Ableton); this is an independent implementation.",
+  "hidden": true
 }

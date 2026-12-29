@@ -99,9 +99,9 @@ describe("Build", () => {
 
 describe("WebCLAP index", () => {
     const plugin = {clapId: "test.synth", name: "Synth", vendor: "Tester", features: ["instrument"]}
-    const wclapRepo = () => {
+    const wclapRepo = (fields: Record<string, unknown> = {}) => {
         const root = makeRepo({
-            "wclaps/synth/meta.json": meta({name: "Synth", license: "MIT", credits: "Thanks"}),
+            "wclaps/synth/meta.json": meta({name: "Synth", license: "MIT", credits: "Thanks", ...fields}),
             "wclaps/synth/source/build.sh": "true"
         })
         git(root, ["init", "-q"])
@@ -152,6 +152,20 @@ describe("WebCLAP index", () => {
         assert.deepEqual((await buildWith(root, bytes, [previous(fresh, ["old-1"])])).entry.supersedes, ["old-1"])
         assert.deepEqual((await buildWith(root, bytes, [previous("old-2", ["old-1", "old-2", fresh])])).entry.supersedes, ["old-1", "old-2"])
         assert.deepEqual((await buildWith(root, bytes, [{...previous("other", []), slug: "else"}])).entry.supersedes, [])
+    })
+    it("marks a hidden plugin and keeps its bundle, one that was never published stays unpublished", async () => {
+        const root = wclapRepo({hidden: true})
+        const bytes = new Uint8Array([1, 2, 3])
+        const uuid = await Wclaps.uuidOf(bytes)
+        const previous: CommunityWclap = {
+            uuid, slug: "synth", name: "Synth", size: 3, url: "", credits: "", license: "MIT", plugins: [], supersedes: []
+        }
+        const published = await buildWith(root, bytes, [previous])
+        assert.equal(published.entry.hidden, true)
+        assert.ok(fs.existsSync(path.join(published.out, "wclaps", `${uuid}.wclap`)))
+        const unpublished = await buildWith(root, bytes)
+        assert.deepEqual(unpublished.index.folders, [{name: "Community", wclaps: []}])
+        assert.ok(!fs.existsSync(path.join(unpublished.out, "wclaps", `${uuid}.wclap`)))
     })
     it("leaves an item out when it was not built", async () => {
         const root = wclapRepo()

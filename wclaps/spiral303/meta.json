@@ -4,5 +4,6 @@
   "author": {"name": "Spiralfractal", "github": "Spiralfractalplugins"},
   "tags": ["synth", "bass", "acid", "lead", "sequencer", "monophonic", "303"],
   "license": "GPL-3.0-only",
-  "credits": "CLAP headers by free-audio (MIT). The DSP core is the author's own, bit-exact with the native VST3/AU/CLAP plugin; the WebAssembly build replaces JUCE with a small in-house stand-in."
+  "credits": "CLAP headers by free-audio (MIT). The DSP core is the author's own, bit-exact with the native VST3/AU/CLAP plugin; the WebAssembly build replaces JUCE with a small in-house stand-in.",
+  "hidden": true
 }

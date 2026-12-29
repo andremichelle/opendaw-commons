@@ -11,7 +11,11 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9.+-]+$"
     },
-    "credits": {"type": "string", "maxLength": 500}
+    "credits": {"type": "string", "maxLength": 500},
+    "hidden": {
+      "description": "true: the Studio no longer offers the plugin, projects that use it still load it",
+      "type": "boolean"
+    }
   },
   "unevaluatedProperties": false
 }

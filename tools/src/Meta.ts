@@ -17,6 +17,11 @@ export type Meta = {
     readonly credits?: string
 }
 
+export type WclapMeta = Meta & {
+    // the Studio no longer offers the plugin, projects that use it still load it
+    readonly hidden?: boolean
+}
+
 export type PresetMeta = Meta & {
     readonly device?: string
     readonly folder?: string

@@ -10,5 +10,6 @@
     "example"
   ],
   "license": "CC0-1.0",
-  "credits": "Built on the CLAP headers by free-audio (MIT)."
+  "credits": "Built on the CLAP headers by free-audio (MIT).",
+  "hidden": true
 }
