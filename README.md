@@ -8,17 +8,17 @@ and play as before. The files stay online.
 
 ## Share your work
 
-Publish on the [openDAW Community](https://opendaw.community), without a pull request. The manual shows how:
+Publish on the [openDAW Community](https://opendaw.community), without a pull request. Its manuals show how:
 
-1. [Community Plugins](https://opendaw.studio/manuals/community-webclaps)
-2. [Community Scripts](https://opendaw.studio/manuals/community-scripts)
-3. [Community Presets](https://opendaw.studio/manuals/community-presets)
+1. [Create a plugin](https://opendaw.community/manuals/create-a-plugin), its section "Share it" is for WebCLAPs too
+2. [Share a script](https://opendaw.community/manuals/share-a-script)
+3. [Share a preset](https://opendaw.community/manuals/share-a-preset)
 
 ## What became of the content
 
 1. openDAW's own scripts and its plugins Glitchfest, ProTracker and Xenon are on the Community, published by
    [@opendaw](https://opendaw.community/@opendaw).
-2. Scripts and plugins by other authors no longer show up in the Studio's search. They were not published again in
+2. From openDAW 1.2 on, scripts and plugins by other authors no longer show up in the Studio. They were not published again in
    anyone's name: if you made one, you can share it on the Community yourself.
 3. The presets are still in the Studio.
 
