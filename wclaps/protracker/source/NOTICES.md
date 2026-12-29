@@ -14,8 +14,7 @@ CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/.
 ## openDAW libraries
 
 The page contains `@opendaw/lib-std`, `@opendaw/lib-runtime`, `@opendaw/lib-dom`, `@opendaw/lib-jsx` and
-`@opendaw/studio-enums` by André Michelle, published under the AGPL-3.0-or-later (`LICENSE-AGPL-3.0.txt`). Their source is in
-https://github.com/andremichelle/openDAW.
+`@opendaw/studio-enums` by André Michelle, who licenses them for this plugin under the MIT license (`LICENSE`).
 
 ## Musashi 68000 emulator
 
